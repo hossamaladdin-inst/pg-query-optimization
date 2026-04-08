@@ -12,6 +12,12 @@ When asked to optimize a query (e.g. "do Q25", "next query", "optimize query 30"
 2. **Extract fingerprint** — table names, distinctive columns, functions (ignore `clusterN_shard_NNNN` prefixes, avoid common terms like `users`, `workflow_state`)
 3. **Run Observe US** — build OPAL filter from fingerprint, query dataset `42018865`, sort by `duration_ms` desc, limit 50. Report top slowest runs with duration, cluster, node (host_fqdn), AZ
 4. **Evaluate match** — compare Observe SQL to spreadsheet SQL. If match is high (same tables, columns, operations ignoring schema), proceed. If no results or low match, try broader/narrower filters
+4b. **S3 fallback** — if Observe returns 0 results, search S3 archived logs (4 months retention vs Observe's 24h). SSH to the slowest cluster's node and stream CSV logs from S3:
+   ```bash
+   ssh -o StrictHostKeyChecking=no <host> "bash -c 'aws s3 cp s3://instructure-canvas-logs/postgresql/canvas-production/<cluster>/<master|slave>/<YYYY>/<MM>/<DD>/<csv_file> - | zstd -d | grep \"<fingerprint>\" | head -5'"
+   ```
+   Path: `s3://instructure-canvas-logs/postgresql/canvas-production/{cluster_number}/{master|slave}/{YYYY}/{MM}/{DD}/postgresql-{date}_{time}.csv-{hostname}.zst`
+   Use `instructure-ops` AWS profile from local machine, or instance IAM role from cluster nodes (no profile needed).
 5. **EXPLAIN ANALYZE on prod** — SSH to the slowest node from Observe. For SELECT: run `EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)` directly. For UPDATE/DELETE/INSERT: use plain `EXPLAIN` only (NEVER ANALYZE on writes). Connect as `sudo -u postgres LC_ALL=C psql -d canvas`. Write query to `/tmp/qNN.sql` to avoid quoting issues
 6. **Diagnose** — identify the bottleneck (seq scan, disk spill, join explosion, lock contention, TOAST I/O). Check existing indexes on relevant tables
 7. **Test fix on test server** (if DBA-fixable):
@@ -117,7 +123,7 @@ If the match is high, test the query on the **slow clusters identified from Obse
 
 ### 7. Create JIRA Ticket
 
-Create a ticket in the DBA project for the optimization work, then update the query file and spreadsheet.
+Create two linked stories: one DBA story under epic DBA-5637, one in the owning team's project (look up via Decoder Ring). Link with type "Relates" (id 10003). See the pg-query-hunt skill for full JIRA creation workflow and team mappings.
 
 ## Observe Config
 
